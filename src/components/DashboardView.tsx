@@ -11,7 +11,8 @@ import {
   MonthlyRecord,
   ProcessDefinition,
   OperationalLineDefinition,
-  ComplianceStatus
+  ComplianceStatus,
+  RecordStatus
 } from '../types/sig';
 import {
   TrendingUp,
@@ -51,6 +52,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<'ALL' | 'ESTRATEGICO' | 'OPERATIVO' | 'SOPORTE'>('ALL');
   const [selectedProcessId, setSelectedProcessId] = useState<string>('ALL');
   const [selectedStatus, setSelectedStatus] = useState<'ALL' | ComplianceStatus>('ALL');
+  const [selectedRecordStatus, setSelectedRecordStatus] = useState<'ALL' | RecordStatus | 'PENDIENTE'>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [hoveredTrendIndex, setHoveredTrendIndex] = useState<number | null>(null);
 
@@ -64,7 +66,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     { value: '2026-07', label: 'Julio 2026', short: 'Jul' },
     { value: '2026-08', label: 'Agosto 2026', short: 'Ago' },
     { value: '2026-09', label: 'Setiembre 2026', short: 'Set' },
-    { value: '2026-10', label: 'Octubre 2026', short: 'Oct' }
+    { value: '2026-10', label: 'Octubre 2026', short: 'Oct' },
+    { value: '2026-11', label: 'Noviembre 2026', short: 'Nov' },
+    { value: '2026-12', label: 'Diciembre 2026', short: 'Dic' }
   ];
 
   // Filter applicable KPIs for monthly evaluation
@@ -165,6 +169,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       const status = rec ? rec.complianceStatus : 'SIN_DATO';
       if (selectedStatus !== 'ALL' && status !== selectedStatus) return false;
 
+      // Record workflow status filter
+      const recStatus = rec ? rec.recordStatus : 'PENDIENTE';
+      if (selectedRecordStatus !== 'ALL' && recStatus !== selectedRecordStatus) return false;
+
       // Text search
       if (searchQuery.trim()) {
         const query = searchQuery.toLowerCase();
@@ -176,7 +184,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       return true;
     });
-  }, [applicableMonthlyKpis, processes, records, selectedPeriod, selectedCategory, selectedProcessId, selectedStatus, searchQuery]);
+  }, [applicableMonthlyKpis, processes, records, selectedPeriod, selectedCategory, selectedProcessId, selectedStatus, selectedRecordStatus, searchQuery]);
 
   // Historical trend summary across all 10 months Ene-Oct 2026
   const historicalTrend = useMemo(() => {
@@ -469,7 +477,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="flex items-center gap-2">
               <Activity className="w-5 h-5 text-emerald-700" />
               <h2 className="text-base font-bold text-slate-900">
-                Cuadro de Líneas de Tendencia Ejecutiva (Enero – Octubre 2026)
+                Cuadro de Líneas de Tendencia Ejecutiva (Enero – Diciembre 2026)
               </h2>
             </div>
             <p className="text-xs text-slate-500 mt-1">
@@ -734,8 +742,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        {/* 10-Month Quick Selector Bar */}
-        <div className="grid grid-cols-5 sm:grid-cols-10 gap-2 pt-4 mt-2 border-t border-slate-100">
+        {/* 12-Month Quick Selector Bar */}
+        <div className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-12 gap-2 pt-4 mt-2 border-t border-slate-100">
           {historicalTrend.map(h => (
             <button
               key={h.period}
@@ -949,11 +957,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               onChange={(e) => setSelectedStatus(e.target.value as any)}
               className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 font-medium focus:ring-1 focus:ring-emerald-600 focus:outline-none cursor-pointer"
             >
-              <option value="ALL">Todos los Estados</option>
+              <option value="ALL">Todos los Semáforos</option>
               <option value="VERDE">Cumple Meta (Verde)</option>
               <option value="AMARILLO">En Alerta (Amarillo)</option>
               <option value="ROJO">Acción Correctiva (Rojo)</option>
               <option value="SIN_DATO">Sin Dato (#¡DIV/0!)</option>
+            </select>
+
+            {/* Record Workflow Filter */}
+            <select
+              value={selectedRecordStatus}
+              onChange={(e) => setSelectedRecordStatus(e.target.value as any)}
+              className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 font-medium focus:ring-1 focus:ring-emerald-600 focus:outline-none cursor-pointer"
+            >
+              <option value="ALL">Todos los Registros</option>
+              <option value="REGISTRADO">En Revisión (Por Validar)</option>
+              <option value="VALIDADO">Validados</option>
+              <option value="DEVUELTO">Observados / Devueltos</option>
+              <option value="BORRADOR">Borradores</option>
+              <option value="PENDIENTE">Sin Registro</option>
             </select>
           </div>
         </div>

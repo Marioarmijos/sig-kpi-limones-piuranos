@@ -5,7 +5,7 @@
  * Aplicación Web Empresarial de Monitoreo de Indicadores de Gestión ISO 9001:2015 & BASC
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Header } from './components/Header';
 import { DashboardView } from './components/DashboardView';
 import { MonthlyEntryView } from './components/MonthlyEntryView';
@@ -46,61 +46,82 @@ export default function App() {
 
   // Core domain state
   const [kpis, setKpis] = useState<KPIDefinition[]>(CLIENT_KPIS);
-  const [processes, setProcesses] = useState<ProcessDefinition[]>(CLIENT_PROCESSES);
-  const [lines, setLines] = useState<OperationalLineDefinition[]>(CLIENT_LINES);
+  const [processes] = useState<ProcessDefinition[]>(CLIENT_PROCESSES);
+  const [lines] = useState<OperationalLineDefinition[]>(CLIENT_LINES);
   const [records, setRecords] = useState<MonthlyRecord[]>(buildInitialMonthlyRecords());
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(INITIAL_AUDIT_LOGS);
   const [users, setUsers] = useState<UserAccount[]>(CLIENT_USERS);
-  const [currentUser, setCurrentUser] = useState<UserAccount>(CLIENT_USERS[0]); // Default admin: siglimonespiuranos@gmail.com
+  const [currentUser, setCurrentUser] = useState<UserAccount>(CLIENT_USERS[0]);
 
   // Modal detail
   const [detailModal, setDetailModal] = useState<{ kpi: KPIDefinition; record?: MonthlyRecord } | null>(null);
 
-  // Fetch initial state from server
-  const loadData = async () => {
+  // Fetch latest state from shared server persistence
+  const loadData = useCallback(async () => {
     try {
-      const res = await fetch('/api/bootstrap');
-      if (res.ok) {
-        const payload = await res.json();
-        if (payload.success && payload.data) {
-          const d = payload.data;
-          // Merge computeResult back into KPIs
-          const mergedKpis: KPIDefinition[] = CLIENT_KPIS.map(localKpi => {
-            const serverKpi = d.kpis?.find((sk: any) => sk.id === localKpi.id);
-            if (serverKpi) {
-              return {
-                ...localKpi,
-                targetValue: serverKpi.targetValue,
-                warningTolerance: serverKpi.warningTolerance,
-                notes: serverKpi.notes
-              };
-            }
-            return localKpi;
-          });
-
-          setKpis(mergedKpis);
-          if (d.records) setRecords(d.records);
-          if (d.auditLogs) setAuditLogs(d.auditLogs);
-          if (d.users) {
-            setUsers(d.users);
-            // Ensure currentUser reference stays up to date
-            const refreshedCurrent = d.users.find((u: UserAccount) => u.id === currentUser.id);
-            if (refreshedCurrent) setCurrentUser(refreshedCurrent);
+      const res = await fetch('/api/bootstrap', { cache: 'no-store' });
+      if (!res.ok) return;
+      const payload = await res.json();
+      if (payload.success && payload.data) {
+        const d = payload.data;
+        const mergedKpis: KPIDefinition[] = CLIENT_KPIS.map(localKpi => {
+          const serverKpi = d.kpis?.find((sk: any) => sk.id === localKpi.id);
+          if (serverKpi) {
+            return {
+              ...localKpi,
+              targetValue: serverKpi.targetValue,
+              warningTolerance: serverKpi.warningTolerance,
+              notes: serverKpi.notes
+            };
           }
+          return localKpi;
+        });
+
+        setKpis(mergedKpis);
+        if (d.records) setRecords(d.records);
+        if (d.auditLogs) setAuditLogs(d.auditLogs);
+        if (d.users) {
+          setUsers(d.users);
+          setCurrentUser(prev => d.users.find((u: UserAccount) => u.id === prev.id) || prev);
         }
       }
     } catch (err) {
-      console.warn('Backend not responding yet or in static preview, using local memory state:', err);
+      console.warn('No se pudo sincronizar con el servidor:', err);
     } finally {
       setIsLoading(false);
     }
-  };
-
-  useEffect(() => {
-    loadData();
   }, []);
 
-  // Save or submit record
+  // Initial load
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
+
+  // Refresh whenever switching views, focusing tab, or periodically while signed in
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    loadData();
+
+    const handleFocus = () => {
+      loadData();
+    };
+    window.addEventListener('focus', handleFocus);
+    const intervalId = window.setInterval(() => {
+      loadData();
+    }, 15000);
+
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      window.clearInterval(intervalId);
+    };
+  }, [isAuthenticated, currentView, loadData]);
+
+  // Pending validation records count (for Admin badge)
+  const pendingValidationCount = useMemo(() => {
+    return records.filter(r => r.recordStatus === 'REGISTRADO').length;
+  }, [records]);
+
+  // Save or submit record (propagates HTTP/server errors accurately)
   const handleSaveRecord = async (payload: {
     kpiId: string;
     period: string;
@@ -110,119 +131,111 @@ export default function App() {
     evidenceFiles?: EvidenceFile[];
     submitForValidation: boolean;
   }) => {
-    try {
-      const res = await fetch('/api/records/save', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...payload,
-          userEmail: currentUser.email,
-          userName: currentUser.name
-        })
-      });
+    const res = await fetch('/api/records/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...payload,
+        userEmail: currentUser.email,
+        userName: currentUser.name
+      })
+    });
 
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && data.record) {
-          setRecords(prev => {
-            const idx = prev.findIndex(r => r.kpiId === payload.kpiId && r.period === payload.period);
-            if (idx >= 0) {
-              const copy = [...prev];
-              copy[idx] = data.record;
-              return copy;
-            }
-            return [...prev, data.record];
-          });
-          if (data.audit) {
-            setAuditLogs(prev => [data.audit, ...prev]);
-          }
-        }
+    let data: any = null;
+    try {
+      data = await res.json();
+    } catch {
+      throw new Error(`Error del servidor (HTTP ${res.status}). Verifique la conexión o el tamaño de los archivos.`);
+    }
+
+    if (!res.ok || !data?.success || !data?.record) {
+      throw new Error(data?.error || `No se pudo guardar el registro (HTTP ${res.status}).`);
+    }
+
+    setRecords(prev => {
+      const idx = prev.findIndex(r => r.id === data.record.id || (r.kpiId === payload.kpiId && r.period === payload.period));
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx] = data.record;
+        return copy;
       }
-    } catch (err) {
-      console.error('Error saving record:', err);
+      return [...prev, data.record];
+    });
+
+    if (data.audit) {
+      setAuditLogs(prev => [data.audit, ...prev]);
     }
   };
 
   // Admin Review (Validate or Return)
   const handleReviewRecord = async (recordId: string, action: 'VALIDATE' | 'RETURN', reason?: string) => {
-    try {
-      const res = await fetch('/api/records/review', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          recordId,
-          action,
-          rejectionReason: reason,
-          userEmail: currentUser.email,
-          userName: currentUser.name
-        })
-      });
+    const res = await fetch('/api/records/review', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        recordId,
+        action,
+        rejectionReason: reason,
+        userEmail: currentUser.email,
+        userName: currentUser.name
+      })
+    });
 
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && data.record) {
-          setRecords(prev => prev.map(r => r.id === recordId ? data.record : r));
-          // Refresh audit
-          loadData();
-        }
-      }
-    } catch (err) {
-      console.error('Error reviewing record:', err);
+    const data = await res.json();
+    if (!res.ok || !data.success || !data.record) {
+      throw new Error(data?.error || 'No se pudo procesar la validación del registro.');
+    }
+
+    setRecords(prev => prev.map(r => (r.id === recordId ? data.record : r)));
+    if (data.audit) {
+      setAuditLogs(prev => [data.audit, ...prev]);
     }
   };
 
   // Admin Delete Individual File to liberate workspace space
   const handleDeleteFile = async (recordId: string, fileId: string) => {
-    try {
-      const res = await fetch('/api/records/delete-file', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          recordId,
-          fileId,
-          userEmail: currentUser.email,
-          userName: currentUser.name
-        })
-      });
+    const res = await fetch('/api/records/delete-file', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        recordId,
+        fileId,
+        userEmail: currentUser.email,
+        userName: currentUser.name
+      })
+    });
 
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && data.record) {
-          setRecords(prev => prev.map(r => r.id === recordId ? data.record : r));
-          if (detailModal && detailModal.record?.id === recordId) {
-            setDetailModal(prev => prev ? { ...prev, record: data.record } : null);
-          }
-          loadData();
-        }
-      }
-    } catch (err) {
-      console.error('Error deleting file:', err);
+    const data = await res.json();
+    if (!res.ok || !data.success || !data.record) {
+      throw new Error(data?.error || 'No se pudo eliminar el archivo.');
     }
+
+    setRecords(prev => prev.map(r => (r.id === recordId ? data.record : r)));
+    if (detailModal && detailModal.record?.id === recordId) {
+      setDetailModal(prev => (prev ? { ...prev, record: data.record } : null));
+    }
+    await loadData();
   };
 
   // Admin Bulk Delete Files to liberate workspace space
   const handleBulkDeleteFiles = async (fileIds: string[]) => {
-    try {
-      const res = await fetch('/api/admin/clean-files', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fileIds,
-          userEmail: currentUser.email,
-          userName: currentUser.name
-        })
-      });
+    const res = await fetch('/api/admin/clean-files', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fileIds,
+        userEmail: currentUser.email,
+        userName: currentUser.name
+      })
+    });
 
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && data.records) {
-          setRecords(data.records);
-          loadData();
-        }
-      }
-    } catch (err) {
-      console.error('Error cleaning files:', err);
+    const data = await res.json();
+    if (!res.ok || !data.success || !data.records) {
+      throw new Error(data?.error || 'No se pudo limpiar los archivos.');
     }
+
+    setRecords(data.records);
+    await loadData();
   };
 
   // Admin update KPI parameters
@@ -232,27 +245,23 @@ export default function App() {
     warningTolerance: number;
     notes?: string;
   }) => {
-    try {
-      const res = await fetch('/api/kpis/update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...payload,
-          userEmail: currentUser.email,
-          userName: currentUser.name
-        })
-      });
+    const res = await fetch('/api/kpis/update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...payload,
+        userEmail: currentUser.email,
+        userName: currentUser.name
+      })
+    });
 
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && data.kpi) {
-          setKpis(prev => prev.map(k => k.id === payload.kpiId ? { ...k, ...data.kpi } : k));
-          loadData();
-        }
-      }
-    } catch (err) {
-      console.error('Error updating KPI:', err);
+    const data = await res.json();
+    if (!res.ok || !data.success || !data.kpi) {
+      throw new Error(data?.error || 'No se pudo actualizar el indicador.');
     }
+
+    setKpis(prev => prev.map(k => (k.id === payload.kpiId ? { ...k, ...data.kpi } : k)));
+    await loadData();
   };
 
   // Admin update User permissions
@@ -279,8 +288,7 @@ export default function App() {
 
     if (data.users) {
       setUsers(data.users);
-      const updatedCurrent = data.users.find((u: UserAccount) => u.id === currentUser.id);
-      if (updatedCurrent) setCurrentUser(updatedCurrent);
+      setCurrentUser(prev => data.users.find((u: UserAccount) => u.id === prev.id) || prev);
     }
   };
 
@@ -293,14 +301,13 @@ export default function App() {
       const res = await fetch('/api/reset', { method: 'POST' });
       if (res.ok) {
         await loadData();
-        alert('Datos restablecidos con éxito al formato original LP-SIG-FR-011 V.04.');
       }
     } catch (err) {
       console.error('Error resetting:', err);
     }
   };
 
-  // Generate Executive PDF
+  // Generate 3-Page Executive PDF
   const handleExportPDF = () => {
     const periodLabels: Record<string, string> = {
       '2026-01': 'Enero 2026',
@@ -332,6 +339,7 @@ export default function App() {
     setIsAuthenticated(true);
     setCurrentView(targetView);
     setActiveProcessIdForEntry(targetProcessId);
+    loadData();
   };
 
   const handleLogout = () => {
@@ -357,6 +365,7 @@ export default function App() {
         onViewChange={setCurrentView}
         currentUser={currentUser}
         allUsers={users}
+        pendingValidationCount={pendingValidationCount}
         onSwitchUser={(u) => {
           setCurrentUser(u);
           if (u.role !== 'ADMIN' && u.processIds.length > 0) {
@@ -426,6 +435,9 @@ export default function App() {
                 selectedPeriod={selectedPeriod}
                 onPeriodChange={setSelectedPeriod}
                 currentUser={currentUser}
+                onReviewRecord={handleReviewRecord}
+                onRefreshData={loadData}
+                onOpenRecordDetail={(kpi, rec) => setDetailModal({ kpi, record: rec })}
               />
             )}
 
@@ -464,11 +476,15 @@ export default function App() {
           record={detailModal.record}
           allRecords={records}
           processes={processes}
-          period={selectedPeriod}
+          period={detailModal.record?.period || selectedPeriod}
           currentUser={currentUser}
           onDeleteFile={handleDeleteFile}
           onClose={() => setDetailModal(null)}
-          onGoToEntry={(kpiId) => {
+          onGoToEntry={(_kpiId) => {
+            if (detailModal.record?.period) {
+              setSelectedPeriod(detailModal.record.period);
+            }
+            setActiveProcessIdForEntry(detailModal.kpi.processId);
             setCurrentView('entry');
           }}
         />

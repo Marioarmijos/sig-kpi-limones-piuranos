@@ -339,7 +339,7 @@ export const MonthlyEntryView: React.FC<MonthlyEntryViewProps> = ({
       );
     } catch (err: any) {
       console.error(err);
-      setFileUploadError('Ocurrió un error al guardar el registro. Intente nuevamente.');
+      setFileUploadError(err?.message || 'Ocurrió un error al guardar el registro en el servidor. Intente nuevamente.');
     } finally {
       setIsSaving(false);
     }
@@ -347,11 +347,17 @@ export const MonthlyEntryView: React.FC<MonthlyEntryViewProps> = ({
 
   const handleAdminApproval = async (action: 'VALIDATE' | 'RETURN') => {
     if (!activeRecord) return;
-    const reason = action === 'RETURN' ? prompt('Ingrese el motivo de devolución del registro:') || undefined : undefined;
+    setFileUploadError(null);
+    setSaveSuccessMsg(null);
+    const reason = action === 'RETURN' ? window.prompt('Ingrese el motivo de devolución del registro:') || undefined : undefined;
     if (action === 'RETURN' && !reason) return;
 
-    await onReviewRecord(activeRecord.id, action, reason);
-    setSaveSuccessMsg(action === 'VALIDATE' ? 'Registro validado y aprobado.' : 'Registro devuelto al responsable.');
+    try {
+      await onReviewRecord(activeRecord.id, action, reason);
+      setSaveSuccessMsg(action === 'VALIDATE' ? 'Registro validado y aprobado.' : 'Registro devuelto al responsable.');
+    } catch (err: any) {
+      setFileUploadError(err?.message || 'No se pudo completar la acción administrativa.');
+    }
   };
 
   return (

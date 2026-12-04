@@ -13,6 +13,7 @@ interface HeaderProps {
   onViewChange: (view: 'dashboard' | 'entry' | 'matrix' | 'completeness' | 'audit' | 'users' | 'storage') => void;
   currentUser: UserAccount;
   allUsers: UserAccount[];
+  pendingValidationCount?: number;
   onSwitchUser: (user: UserAccount) => void;
   onExportPDF: () => void;
   onResetData: () => void;
@@ -24,6 +25,7 @@ export const Header: React.FC<HeaderProps> = ({
   onViewChange,
   currentUser,
   allUsers,
+  pendingValidationCount = 0,
   onSwitchUser,
   onExportPDF,
   onResetData,
@@ -77,13 +79,18 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
           <button
             onClick={() => onViewChange('completeness')}
-            className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer py-1 ${
+            className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer py-1 flex items-center gap-1.5 ${
               currentView === 'completeness'
                 ? 'text-emerald-700 font-semibold border-b-2 border-emerald-700'
                 : 'hover:text-slate-900'
             }`}
           >
-            Cierre
+            <span>{currentUser.role === 'ADMIN' ? 'Validación y Cierre' : 'Cierre'}</span>
+            {currentUser.role === 'ADMIN' && pendingValidationCount > 0 && (
+              <span className="px-1.5 py-0.2 text-[10px] font-bold bg-blue-600 text-white rounded-full">
+                {pendingValidationCount}
+              </span>
+            )}
           </button>
           <button
             onClick={() => onViewChange('audit')}

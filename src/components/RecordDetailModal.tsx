@@ -70,9 +70,9 @@ export const RecordDetailModal: React.FC<RecordDetailModalProps> = ({
   const [previewingFile, setPreviewingFile] = useState<EvidenceFile | null>(null);
   const evidenceReq = getEvidenceRequirement(kpi);
 
-  // Collect all months for this KPI (Ene-Oct 2026)
-  const months = ['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10'];
-  const monthLabels = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Set', 'Oct'];
+  // Collect all months for this KPI (Ene-Dic 2026)
+  const months = ['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'];
+  const monthLabels = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Set', 'Oct', 'Nov', 'Dic'];
 
   const handleDeleteEvidence = async (file: EvidenceFile) => {
     if (!record || !onDeleteFile) return;
@@ -317,12 +317,12 @@ export const RecordDetailModal: React.FC<RecordDetailModalProps> = ({
           )}
         </div>
 
-        {/* 10-Month Historical Comparison Table */}
+        {/* 12-Month Historical Comparison Table */}
         <div className="space-y-2">
           <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
-            Histórico Oficial Ene–Oct 2026 (LP-SIG-FR-011 V.04)
+            Histórico Oficial Ene–Dic 2026 (LP-SIG-FR-011 V.04)
           </span>
-          <div className="grid grid-cols-5 sm:grid-cols-10 gap-2">
+          <div className="grid grid-cols-4 sm:grid-cols-6 gap-2">
             {months.map((m, idx) => {
               const rec = allRecords.find(r => r.kpiId === kpi.id && r.period === m);
               const val = rec && rec.calculatedResult !== null ? rec.calculatedResult : null;
